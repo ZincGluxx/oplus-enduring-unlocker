@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">长续航解锁</string>
+    <string name="title">视频长续航增强</string>
+    <string name="status_template">已启用 %1$d 个应用 · 共扫描到 %2$d 个候选</string>
+
+    <string name="note">勾选的应用将被加入系统「视频长续航模式」支持列表，并继承抖音的省电策略。修改即时生效；若列表未刷新，可点击下方按钮重启引擎，或将总开关关闭再打开。</string>
+    <string name="search_hint">搜索应用 / 包名</string>
+
+    <string name="section_pinned_off">主流视频应用 · 未开启（置顶）</string>
+    <string name="section_pinned_on">主流视频应用 · 已开启</string>
+    <string name="section_others">其他应用</string>
+
+    <string name="restart_engine">重启省电引擎</string>
+    <string name="restart_confirm">将强制停止 %1$s 并由系统自动拉起，确定继续？</string>
+    <string name="restarting">正在重启引擎…</string>
+    <string name="restart_done">引擎已重启，设置已生效</string>
+    <string name="restart_fail">重启失败：需要 Root（KernelSU/Magisk）权限</string>
+
+    <style name="AppTheme" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
