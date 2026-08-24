@@ -1,15 +1,15 @@
 package io.github.zincgluxx.oplusenduring;
 
 import android.content.ContentResolver;
+import android.provider.Settings;
 import android.util.Log;
 
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XC_LoadPackage.LoadPackageParam;
-import de.robv.android.xposed.XSharedPreferences;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
@@ -25,45 +25,66 @@ import de.robv.android.xposed.XposedHelpers;
  *  H2    策略查询别名到已收录应用，继承其省电参数
  *        （PowerSwitch / SWITCH_USER / MB-HF-LB 门限等）。
  *
- * 启用集合来自模块 App 的 SharedPreferences，
- * 经 LSPosed XSharedPreferences 通道实时读取。
+ * 启用集合存于 Settings.Global 的
+ *   {@link Config#SETTINGS_KEY_PACKAGES}（CSV），
+ * 由模块 App 写入、本进程直读——无跨应用文件访问，即时生效。
  */
 public class MainHook implements IXposedHookLoadPackage {
 
-    private volatile XSharedPreferences prefs;
+    /** 首次 settings 调用时捕获，供无参调用链读取配置 */
+    private static volatile ContentResolver sResolver;
+    /** 变更检测，避免日志刷屏 */
+    private static volatile String sLastRaw = "<init>";
 
     private static void log(String msg) {
         Log.i(Config.LOG_TAG, msg);
         XposedBridge.log("[" + Config.LOG_TAG + "] " + msg);
     }
 
-    // ---------------------------------------------------------------- prefs
+    // ---------------------------------------------------------------- config
 
-    /** 当前用户启用的应用集合；未初始化时回退到默认项。 */
+    /** 当前用户启用的应用集合；键不存在时回退到默认项。 */
     Set<String> enabledApps() {
-        try {
-            if (prefs == null) {
-                synchronized (this) {
-                    if (prefs == null) {
-                        prefs = new XSharedPreferences(
-                                Config.MODULE_PACKAGE, Config.PREF_FILE);
-                        prefs.reload();
-                    }
-                }
-            }
-            prefs.reload();
-            if (!prefs.getBoolean(Config.PREF_KEY_INITIALIZED, false)) {
-                return Collections.singleton(Config.DEFAULT_ENABLED);
-            }
-            Set<String> set = prefs.getStringSet(Config.PREF_KEY_ENABLED, null);
-            return set == null ? Collections.<String>emptySet() : set;
-        } catch (Throwable t) {
-            log("read prefs failed, fallback: " + t);
+        String raw = readPackages();
+        if (raw == null) {
             return Collections.singleton(Config.DEFAULT_ENABLED);
+        }
+        if (raw.isEmpty()) {
+            return Collections.emptySet();
+        }
+        Set<String> out = new LinkedHashSet<>();
+        Collections.addAll(out, raw.split(","));
+        return out;
+    }
+
+    private String readPackages() {
+        ContentResolver cr = sResolver;
+        if (cr == null) {
+            return null; // 尚未捕获 resolver：按未初始化处理
+        }
+        try {
+            String v = Settings.Global.getString(cr, Config.SETTINGS_KEY_PACKAGES);
+            if (v != null && !v.equals(sLastRaw)) {
+                sLastRaw = v;
+                log("config -> " + v);
+            }
+            return v == null ? null : v.trim();
+        } catch (Throwable t) {
+            log("read config failed: " + t);
+            return null;
         }
     }
 
-    private static boolean missingAny(String value, Set<String> apps) {
+    private void captureResolver(Object arg) {
+        if (sResolver == null && arg instanceof ContentResolver) {
+            sResolver = (ContentResolver) arg;
+            log("resolver captured");
+        }
+    }
+
+    // --------------------------------------------------------------- helpers
+
+    private boolean missingAny(String value, Set<String> apps) {
         for (String p : apps) {
             if (!value.contains(p)) {
                 return true;
@@ -72,7 +93,7 @@ public class MainHook implements IXposedHookLoadPackage {
         return false;
     }
 
-    private static String merge(String value, Set<String> apps) {
+    private String merge(String value, Set<String> apps) {
         StringBuilder sb = new StringBuilder(value);
         for (String pkg : apps) {
             if (pkg != null && !pkg.isEmpty() && !value.contains(pkg)) {
@@ -84,16 +105,29 @@ public class MainHook implements IXposedHookLoadPackage {
 
     // --------------------------------------------------------------- entry
 
+    /** 官方 API 签名（外层 LoadPackageParam）。 */
     @Override
-    public void handleLoadPackage(LoadPackageParam lpp) {
-        if (!Config.HOOKED_PACKAGE.equals(lpp.packageName)) {
+    public void handleLoadPackage(
+            de.robv.android.xposed.XC_LoadPackage.LoadPackageParam lpp) {
+        entry(lpp.packageName, lpp.classLoader);
+    }
+
+    /**
+     * 兼容签名：部分 LSPosed 重构版的 IXposedHookLoadPackage
+     * 直接以 callbacks 层参数类型回调（AbstractMethodError 防线）。
+     */
+    public void handleLoadPackage(
+            de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam lpp) {
+        entry(lpp.packageName, lpp.classLoader);
+    }
+
+    private void entry(String packageName, ClassLoader cl) {
+        if (!Config.HOOKED_PACKAGE.equals(packageName)) {
             return;
         }
-        log("attached to " + lpp.packageName);
-        ClassLoader cl = lpp.classLoader;
+        log("attached to " + packageName);
         hookSettingsReadWrite(cl);
         hookStrategyAlias(cl);
-        log("ready, enabled=" + enabledApps());
     }
 
     // ------------------------------------------------------- H0 / H1
@@ -105,6 +139,7 @@ public class MainHook implements IXposedHookLoadPackage {
                     new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
+                            captureResolver(param.args[0]);
                             if (!Config.SETTINGS_KEY_SUPPORT.equals(param.args[1])) {
                                 return;
                             }
@@ -130,6 +165,7 @@ public class MainHook implements IXposedHookLoadPackage {
                     new XC_MethodHook() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
+                            captureResolver(param.args[0]);
                             if (!Config.SETTINGS_KEY_SUPPORT.equals(param.args[1])) {
                                 return;
                             }

@@ -14,8 +14,11 @@ New-Item -ItemType Directory -Force -Path "$out\stub_classes","$out\classes","$o
 
 Write-Host "[1/8] compiling xposed stubs..."
 $stubSrc = Get-ChildItem -Recurse -Filter *.java (Join-Path $src "stubs") | ForEach-Object { $_.FullName }
+$env:CLASSPATH = $plat
 & javac -nowarn -d "$out\stub_classes" @stubSrc
-if ($LASTEXITCODE -ne 0) { throw "stub javac failed" }
+$code = $LASTEXITCODE
+Remove-Item Env:CLASSPATH
+if ($code -ne 0) { throw "stub javac failed" }
 & jar cf "$out\xposed-stub.jar" -C "$out\stub_classes" .
 
 Write-Host "[2/8] compiling resources..."
@@ -59,7 +62,7 @@ if (-not (Test-Path $ks)) {
         -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 `
         -dname "CN=Android Debug,O=Android,C=US"
 }
-$finalApk = Join-Path $root "EnduringUnlock-v3.0.apk"
+$finalApk = Join-Path $root "EnduringUnlock-v3.1.apk"
 & (Join-Path $bt "apksigner.bat") sign --ks $ks --ks-pass pass:android --key-pass pass:android `
     --out $finalApk "$out\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }

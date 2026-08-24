@@ -15,7 +15,12 @@
     <string name="restart_confirm">将强制停止 %1$s 并由系统自动拉起，确定继续？</string>
     <string name="restarting">正在重启引擎…</string>
     <string name="restart_done">引擎已重启，设置已生效</string>
-    <string name="restart_fail">重启失败：需要 Root（KernelSU/Magisk）权限</string>
+    <string name="restart_fail_detail">重启失败：%1$s（请在 KernelSU 管理器中授权本应用）</string>
+
+    <string name="grant_title">配置写入失败</string>
+    <string name="grant_body">需要以下任一授权：\n① adb 授予 WRITE_SECURE_SETTINGS（推荐，复制命令执行后重试）；\n② 在 KernelSU/Magisk 中授予本应用 Root。</string>
+    <string name="copy">复制命令</string>
+    <string name="copied">已复制</string>
 
     <style name="AppTheme" parent="android:Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>

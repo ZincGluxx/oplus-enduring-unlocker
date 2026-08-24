@@ -1,12 +1,15 @@
 package io.github.zincgluxx.oplusenduring;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.SharedPreferences;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -27,7 +30,6 @@ import java.util.Set;
 public class MainActivity extends Activity
         implements AppListAdapter.OnToggleListener {
 
-    private SharedPreferences prefs;
     private Set<String> enabled = new HashSet<>();
 
     private final List<AppItem> all = new ArrayList<>();
@@ -36,20 +38,15 @@ public class MainActivity extends Activity
     private EditText search;
     private String query = "";
 
+    // ------------------------------------------------------------------ ui
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        prefs = getSharedPreferences(Config.PREF_FILE, MODE_PRIVATE);
-        if (!prefs.contains(Config.PREF_KEY_ENABLED)) {
-            Set<String> seed = new HashSet<>();
-            seed.add(Config.DEFAULT_ENABLED);
-            prefs.edit().putStringSet(Config.PREF_KEY_ENABLED, seed)
-                    .putBoolean(Config.PREF_KEY_INITIALIZED, true).apply();
-        }
-        enabled = new HashSet<>(
-                prefs.getStringSet(Config.PREF_KEY_ENABLED, Collections.<String>emptySet()));
+        loadEnabled();
+        seedIfNeeded();
 
         ListView list = findViewById(android.R.id.list);
         View header = LayoutInflater.from(this).inflate(R.layout.header_info, list, false);
@@ -61,12 +58,7 @@ public class MainActivity extends Activity
         adapter = new AppListAdapter(getLayoutInflater(), enabled, this);
         list.setAdapter(adapter);
 
-        restartBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                confirmRestartEngine();
-            }
-        });
+        restartBtn.setOnClickListener(v -> confirmRestartEngine());
         search.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -86,7 +78,58 @@ public class MainActivity extends Activity
         loadApps();
     }
 
-    // ------------------------------------------------------------- engine
+    // ------------------------------------------------------- config store
+
+    private void loadEnabled() {
+        String raw = Settings.Global.getString(
+                getContentResolver(), Config.SETTINGS_KEY_PACKAGES);
+        if (raw != null && !raw.trim().isEmpty()) {
+            Collections.addAll(enabled, raw.trim().split(","));
+        }
+    }
+
+    private void seedIfNeeded() {
+        if (Settings.Global.getString(
+                getContentResolver(), Config.SETTINGS_KEY_PACKAGES) == null
+                && enabled.isEmpty()) {
+            enabled.add(Config.DEFAULT_ENABLED);
+            persist();
+        }
+    }
+
+    /** 优先 WRITE_SECURE_SETTINGS，未授权时回退 root settings 命令。 */
+    private boolean persist() {
+        String csv = TextUtils.join(",", enabled);
+        if (checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
+                == PackageManager.PERMISSION_GRANTED) {
+            Settings.Global.putString(
+                    getContentResolver(), Config.SETTINGS_KEY_PACKAGES, csv);
+            return true;
+        }
+        Shell.Result r =
+                Shell.run("settings put global " + Config.SETTINGS_KEY_PACKAGES + " " + csv);
+        return r.ok();
+    }
+
+    private void showGrantHint() {
+        String cmd = "adb shell pm grant " + getPackageName()
+                + " android.permission.WRITE_SECURE_SETTINGS";
+        View dialog = getLayoutInflater().inflate(R.layout.dialog_grant_hint, null);
+        TextView tv = dialog.findViewById(R.id.grant_cmd);
+        tv.setText(cmd);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.grant_title)
+                .setView(dialog)
+                .setPositiveButton(R.string.copy, (d, w) -> {
+                    ClipboardManager cm = getSystemService(ClipboardManager.class);
+                    cm.setPrimaryClip(ClipData.newPlainText("cmd", cmd));
+                    Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    // -------------------------------------------------------------- engine
 
     private void confirmRestartEngine() {
         new AlertDialog.Builder(this)
@@ -102,9 +145,15 @@ public class MainActivity extends Activity
         new Thread(() -> {
             final Shell.Result r =
                     Shell.run("am force-stop " + Config.HOOKED_PACKAGE);
-            runOnUiThread(() -> Toast.makeText(this,
-                    r.ok() ? R.string.restart_done : R.string.restart_fail,
-                    Toast.LENGTH_LONG).show());
+            runOnUiThread(() -> {
+                if (r.ok()) {
+                    Toast.makeText(this, R.string.restart_done, Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this,
+                            getString(R.string.restart_fail_detail, r.output), 
+                            Toast.LENGTH_LONG).show();
+                }
+            });
         }, "restart-engine").start();
     }
 
@@ -117,8 +166,7 @@ public class MainActivity extends Activity
             for (ApplicationInfo info
                     : pm.getInstalledApplications(PackageManager.GET_META_DATA)) {
                 boolean curated = Config.CURATED.contains(info.packageName);
-                boolean isSystem =
-                        (info.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+                boolean isSystem = (info.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
                 // 普通系统应用不展示；主流应用或已启用项始终展示
                 if (isSystem && !curated && !enabled.contains(info.packageName)) {
                     continue;
@@ -127,12 +175,7 @@ public class MainActivity extends Activity
                 String label = String.valueOf(pm.getApplicationLabel(info));
                 rows.add(new AppItem(info.packageName, label, icon, curated));
             }
-            Collections.sort(rows, new Comparator<AppItem>() {
-                @Override
-                public int compare(AppItem a, AppItem b) {
-                    return a.label.compareToIgnoreCase(b.label);
-                }
-            });
+            Collections.sort(rows, (a, b) -> a.label.compareToIgnoreCase(b.label));
             all.clear();
             all.addAll(rows);
             runOnUiThread(() -> {
@@ -202,7 +245,9 @@ public class MainActivity extends Activity
         } else {
             enabled.remove(item.pkg);
         }
-        prefs.edit().putStringSet(Config.PREF_KEY_ENABLED, new HashSet<>(enabled)).apply();
+        if (!persist()) {
+            showGrantHint();
+        }
         updateStatus();
         rebuildAndNotify();
     }

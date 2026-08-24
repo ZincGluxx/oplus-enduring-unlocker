@@ -15,14 +15,10 @@ public final class Config {
     private Config() {}
 
     // ---- 模块自身 ------------------------------------------------------
-    /** 模块包名（= applicationId，XSharedPreferences 通道依赖它） */
+    /** 模块包名（= applicationId） */
     public static final String MODULE_PACKAGE = "io.github.zincgluxx.oplusenduring";
     public static final String LOG_TAG = "EnduringUnlock";
-
-    public static final String PREF_FILE = "hg_config";
-    public static final String PREF_KEY_ENABLED = "enabled_packages";
-    public static final String PREF_KEY_INITIALIZED = "initialized";
-    /** 首次运行（无配置）时的兜底启用项 */
+    /** 首次运行（键不存在）时的兜底启用项 */
     public static final String DEFAULT_ENABLED = "com.phoenix.read"; // 红果短剧
 
     // ---- 目标引擎（ColorOS MediaTurbo）---------------------------------
@@ -30,6 +26,8 @@ public final class Config {
     public static final String HOOKED_PACKAGE = "com.oplus.mediaturbo";
     /** Settings.Global 键名 */
     public static final String SETTINGS_KEY_SUPPORT = "video_enduring_support";
+    /** 用户自选应用列表（CSV），模块 App 写入、Hook 引擎进程内直读 */
+    public static final String SETTINGS_KEY_PACKAGES = "enduring_unlock_packages";
     /** 策略别名目标：继承其全部省电参数的已收录应用 */
     public static final String STRATEGY_ALIAS_PACKAGE = "com.ss.android.ugc.aweme"; // 抖音
 

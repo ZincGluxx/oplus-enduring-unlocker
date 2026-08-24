@@ -64,8 +64,13 @@ XSharedPreferences 通道实时传入 Hook。
 ROM 大版本更新可能改变混淆类名（`y7.f`、`x7.g`、
 `Constants$PowerSwitchType` 等），届时调整
 [`Config.java`](app/src/main/java/io/github/zincgluxx/oplusenduring/Config.java)
-与 [`MainHook.STRATEGY_HOOKS`](app/src/main/java/io/github/zincgluxx/oplusenduring/MainHook.java)
+与 [`MainHook`](app/src/main/java/io/github/zincgluxx/oplusenduring/MainHook.java)
 即可；H0/H1 不依赖混淆名，始终可用。logcat 过滤 `EnduringUnlock` 可诊断。
+
+> **兼容性说明**：部分 LSPosed 重构版（混淆命名空间）的入口回调参数类型为
+> callbacks 层的 `LoadPackageParam`，与官方 API 不同。模块已同时实现两种签名的
+> `handleLoadPackage` 重载以双向兼容；若加载仍报 `AbstractMethodError`，
+> 请把 LSPosed 日志中的期望签名贴到 issue。
 
 ## 项目结构
 
